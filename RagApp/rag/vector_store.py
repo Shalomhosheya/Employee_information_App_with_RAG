@@ -3,7 +3,7 @@ import math
 import re
 from typing import List, Dict, Any, Optional
 import chromadb
-from openai import OpenAI, RateLimitError, AuthenticationError
+from openai import OpenAI, OpenAIError, RateLimitError, AuthenticationError
 
 
 LOCAL_EMBEDDING_DIM = 512
@@ -51,7 +51,22 @@ class VectorStore:
             f"{collection_name}_local" if use_local else collection_name
         )
         self.embedding_model = embedding_model
-        self.openai_client = openai_client or OpenAI()
+        if openai_client is not None:
+            self.openai_client = openai_client
+        elif self.use_local:
+            self.openai_client = None
+        else:
+            try:
+                self.openai_client = OpenAI()
+            except OpenAIError as exc:
+                print(
+                    f"Warning: OpenAI client unavailable ({exc}). "
+                    "Falling back to local embeddings."
+                )
+                self.openai_client = None
+                self.use_local = True
+                if not self.collection_name.endswith("_local"):
+                    self.collection_name = f"{self.collection_name}_local"
         self.chroma_client = chromadb.PersistentClient(path=persist_dir)
         self.collection = self.chroma_client.get_or_create_collection(
             name=self.collection_name
@@ -67,7 +82,7 @@ class VectorStore:
             )
 
     def _embed(self, texts: List[str]) -> List[List[float]]:
-        if self.use_local:
+        if self.use_local or self.openai_client is None:
             return [local_hash_embed(t) for t in texts]
         try:
             response = self.openai_client.embeddings.create(
@@ -75,7 +90,7 @@ class VectorStore:
                 input=texts,
             )
             return [item.embedding for item in response.data]
-        except (RateLimitError, AuthenticationError) as exc:
+        except (RateLimitError, AuthenticationError, OpenAIError) as exc:
             print(
                 f"Warning: OpenAI embeddings unavailable ({exc}). "
                 "Falling back to local embeddings."

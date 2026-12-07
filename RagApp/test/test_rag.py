@@ -92,3 +92,15 @@ def test_pipeline_with_mocked_openai(tmp_path):
     assert "15 days" in result["answer"]
     assert result["sources"][0]["source"] == "handbook.pdf"
     assert result["sources"][0]["page"] == 1
+
+
+def test_pipeline_detects_gemini_api_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+
+    pipeline = RAGPipeline(persist_dir=str(tmp_path / "chroma"))
+    assert pipeline.provider == "gemini"
+    assert pipeline.use_local is False
+    assert pipeline.chat_model == "gemini-2.5-flash"
+    assert pipeline.vector_store.embedding_model == "gemini-embedding-001"
+    assert pipeline.vector_store.collection_name == "rag_documents_gemini"
